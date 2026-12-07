@@ -1,24 +1,5 @@
-"""Autocorrelation heart-rate tracker for wrist PPG (Python port of Logan's DSP4810Final.m).
-
-This is the heart-rate *baseline*. It gives average beat spacing per window, not
-beat-to-beat intervals, so it must not be used for HRV directly.
-
-Fixes relative to the MATLAB version:
-  1. Lag was taken as the raw index into the two-sided xcorr output (zero lag sits at
-     index l+1), so HR = 64/index was wrong (~15 bpm). We use the one-sided ACF.
-  2. Peak choice took the *last* local max, which lands on edge ripple near the maximum
-     lag. We search only 0.33-1.5 s (180-40 bpm) and take the first strong peak.
-  3. Window 2 s sliding by 1 sample -> 8 s window, 2 s step (fewer cut-off pulses,
-     several beats per window, 4x less redundant computation).
-  4. Integer-sample lags (15.6 ms at 64 Hz) -> parabolic interpolation of the peak.
-  5. Band-pass 0.5-2 Hz (caps HR at 120 bpm, removes pulse harmonics) -> zero-phase
-     0.5-8 Hz by default, per the agreed preprocessing.
-  6. Undocumented half-wave rectification (X .* (X >= 0)) removed.
-  7. avgPulse stored pulses in columns N1..N2 and summed; now averaged over real pulses.
-
-The inverse-filter / deconvolution experiments in the MATLAB script are not ported
-(dropped in favour of a matched filter, see project context).
-"""
+"""Autocorrelation heart-rate tracker (fixed Python port of Logan's DSP4810Final.m).
+Gives average HR per 8 s window, not beat-to-beat intervals."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -32,12 +13,7 @@ FS_BVP = 64.0
 
 # --------------------------------------------------------------------------- I/O
 def load_e4_csv(path: str | Path, fs_default: float = FS_BVP) -> tuple[np.ndarray, float, float | None]:
-    """Load an Empatica E4 CSV (BVP.csv, EDA.csv, ...).
-
-    Raw E4 exports have two header rows: start UNIX time, then sample rate. Logan's
-    copies have these stripped, so they are detected rather than assumed.
-    Returns (signal, fs, start_unix_time_or_None).
-    """
+    """Load an Empatica E4 CSV; returns (signal, fs, start_time or None)."""
     data = np.loadtxt(path, delimiter=",", ndmin=2)
     start = None
     fs = fs_default
@@ -57,10 +33,7 @@ def bandpass(x: np.ndarray, fs: float, lo: float = 0.5, hi: float = 8.0, order: 
 
 # ------------------------------------------------------------ autocorrelation HR
 def acf(x: np.ndarray, max_lag: int) -> np.ndarray:
-    """Biased, normalised autocorrelation r[k]/r[0] for k = 0..max_lag (via FFT).
-
-    The biased estimator tapers with lag, which favours the fundamental over 2T.
-    """
+    """Normalised autocorrelation r[k]/r[0] for lags 0..max_lag."""
     x = x - x.mean()
     n = len(x)
     nfft = 1 << int(np.ceil(np.log2(2 * n - 1)))
@@ -99,13 +72,7 @@ def autocorr_hr(
     rel_height: float = 0.7,
     min_strength: float = 0.2,
 ) -> HRTrack:
-    """Windowed-ACF heart-rate track.
-
-    In each window, candidate peaks are the local maxima of the ACF inside
-    [min_lag_s, max_lag_s]. The chosen peak is the *first* candidate whose height is at
-    least rel_height x the tallest candidate. This avoids locking onto 2T (half-rate)
-    while ignoring small ripples. Windows whose best peak is below min_strength give NaN.
-    """
+    """HR per window from the first strong autocorrelation peak between 0.33 and 1.5 s."""
     win = int(round(win_s * fs))
     step = int(round(step_s * fs))
     lo = int(np.floor(min_lag_s * fs))
@@ -140,12 +107,7 @@ def local_minima(x: np.ndarray) -> np.ndarray:
 
 
 def avg_pulse(x: np.ndarray, first: int, last: int, length: int = 100) -> np.ndarray:
-    """Average pulse between consecutive troughs `first`..`last` (inclusive, 0-based).
-
-    Each pulse is min-max normalised and truncated/zero-padded to `length` samples
-    (port of avgPulse/makePulse). Returns the mean pulse, unit-sum like the MATLAB
-    code, ready to use as a matched-filter template.
-    """
+    """Average trough-to-trough pulse (port of Logan's avgPulse), unit sum."""
     tr = local_minima(x)
     pulses = []
     for k in range(first, last + 1):

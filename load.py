@@ -1,16 +1,5 @@
-"""PPG-DaLiA loader.
-
-Reads SX.pkl (synchronised signals + labels, see PPG_FieldStudy_readme.pdf) and exposes
-per-subject arrays plus per-(subject, activity) segments.
-
-Sampling rates (readme III):
-    wrist BVP 64 Hz, wrist ACC 32 Hz (in the .pkl: units of g; the raw ACC.csv is 1/64 g),
-    wrist EDA/TEMP 4 Hz,
-    chest ECG/ACC/RESP 700 Hz, activity 4 Hz, label = ECG HR on 8 s windows / 2 s shift.
-
-The .pkl files are Python-2 pickles. They are loaded with a restricted unpickler that only
-allows the numpy array-reconstruction functions, so a pickle cannot run arbitrary code.
-"""
+"""PPG-DaLiA loader: reads SX.pkl and splits each subject by activity.
+Pickles are loaded with a restricted unpickler so they can't run code."""
 from __future__ import annotations
 
 import pickle
