@@ -52,6 +52,32 @@ def match(r_t: np.ndarray, b_t: np.ndarray, ptt: float, tol: float = 0.15) -> np
     return m
 
 
+S1_CLEAN = [(100, 700), (8260, 8980)]  # S1 sitting / working, offset recoverable per minute
+
+
+def aligned_score(r_t: np.ndarray, b_t: np.ndarray, blocks=S1_CLEAN, tol: float = 0.1,
+                  lags: np.ndarray = np.arange(-0.5, 3.0, 0.004)) -> tuple[float, float]:
+    """Sensitivity / precision with the ECG->PPG delay re-estimated every minute.
+
+    Prototype of the re-alignment needed for this data: each 60 s block gets the delay that
+    matches the most beats within 50 ms. No smoothness constraint yet, so it is only
+    trustworthy on clean stretches (`blocks`); in motion it can jump by a whole beat.
+    """
+    tp = nr = nb = 0
+    for t0, t1 in blocks:
+        for a in range(int(t0), int(t1), 60):
+            rs = r_t[(r_t >= a) & (r_t < a + 60)]
+            bb = b_t[(b_t >= a - 1) & (b_t < a + 63)]
+            if len(rs) == 0 or len(bb) == 0:
+                continue
+            sc = [np.mean(np.min(np.abs(bb[None, :] - (rs[:, None] + L)), 1) < 0.05) for L in lags]
+            L = lags[int(np.argmax(sc))]
+            bs = b_t[(b_t >= a + L) & (b_t < a + 60 + L)]
+            m = match(rs, bs, L, tol)
+            tp += int((m >= 0).sum()); nr += len(rs); nb += len(bs)
+    return tp / max(nr, 1), tp / max(nb, 1)
+
+
 def rmssd(t: np.ndarray, valid_ibi: np.ndarray | None = None) -> float:
     ibi = np.diff(t)
     v = (ibi >= MIN_IBI_S) & (ibi <= MAX_IBI_S) if valid_ibi is None else valid_ibi
