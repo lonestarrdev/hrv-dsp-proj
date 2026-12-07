@@ -1,19 +1,12 @@
-# dataset (download separately, see README)
+# DaLiA dataset (download separately)
 data/
 
 # generated output
 *.png
 *.mat
-__pycache__/
 *.asv
-
-# one-off handoff bundle
-handoff_logan/
-handoff_logan.zip
-
+__pycache__/
 .DS_Store
 
-# local-only docs
+# local-only
 DSP Project.docx
-BVP.csv
-EDA.csv

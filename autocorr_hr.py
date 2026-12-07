@@ -198,5 +198,5 @@ if __name__ == "__main__":
     import sys
 
     here = Path(__file__).resolve().parent
-    bvp = Path(sys.argv[1]) if len(sys.argv) > 1 else here / "BVP.csv"
+    bvp = Path(sys.argv[1]) if len(sys.argv) > 1 else here / "csv" / "BVP.csv"
     _demo(bvp, here / "autocorr_hr_demo.png")

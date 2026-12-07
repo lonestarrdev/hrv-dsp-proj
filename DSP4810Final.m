@@ -1,6 +1,6 @@
 clc; clear; close all
 
-Xraw = table2array(readtable("BVP.csv"));
+Xraw = table2array(readtable("csv/BVP.csv"));
 Xraw = Xraw(2e4:3e4);
 X = bandpass(Xraw,[0.5 2],64);
 X = X-mean(X,"all");
