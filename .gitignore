@@ -1,0 +1,14 @@
+# dataset (download separately, see README)
+data/
+
+# generated output
+*.png
+*.mat
+__pycache__/
+*.asv
+
+# one-off handoff bundle
+handoff_logan/
+handoff_logan.zip
+
+.DS_Store
