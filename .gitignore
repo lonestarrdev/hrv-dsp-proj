@@ -12,3 +12,7 @@ handoff_logan/
 handoff_logan.zip
 
 .DS_Store
+
+# local-only docs
+DSP Project.docx
+README_LOGAN.md
