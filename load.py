@@ -1,5 +1,5 @@
-"""PPG-DaLiA loader: reads SX.pkl and splits each subject by activity.
-Pickles are loaded with a restricted unpickler so they can't run code."""
+"""ppg-dalia loader: reads SX.pkl and splits each subject by activity
+pickles are loaded with a restricted unpickler so they can't run code"""
 from __future__ import annotations
 
 import pickle
@@ -61,27 +61,27 @@ class Subject:
 
     @property
     def rpeak_times(self) -> np.ndarray:
-        """R-peak times in seconds (the reference beat times)."""
+        """r-peak times in seconds (the reference beat times)"""
         return self.rpeaks / FS["ecg"]
 
     @property
     def label_t(self) -> np.ndarray:
-        """Centre time (s) of each label window."""
+        """centre time (s) of each label window"""
         return np.arange(len(self.label_hr)) * LABEL_STEP_S + LABEL_WIN_S / 2
 
     def acc_wrist_64(self) -> np.ndarray:
-        """Wrist ACC upsampled 32 -> 64 Hz (polyphase, anti-imaged), trimmed to len(bvp)."""
+        """wrist acc upsampled 32 -> 64 hz (polyphase, anti-imaged), trimmed to len(bvp)"""
         a = resample_poly(self.acc_wrist, 2, 1, axis=0)
         n = min(len(a), len(self.bvp))
         return a[:n]
 
     def activity_at(self, t: np.ndarray) -> np.ndarray:
-        """Activity ID at arbitrary times t (s)."""
+        """activity id at arbitrary times t (s)"""
         i = np.clip((np.asarray(t) * FS["activity"]).astype(int), 0, len(self.activity) - 1)
         return self.activity[i]
 
     def segments(self, min_len_s: float = 30.0) -> list[tuple[int, float, float]]:
-        """Contiguous activity runs as (activity_id, t_start, t_end), transients included."""
+        """contiguous activity runs as (activity_id, t_start, t_end), transients included"""
         a = self.activity
         edges = np.flatnonzero(np.diff(a)) + 1
         starts = np.r_[0, edges]

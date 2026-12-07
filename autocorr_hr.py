@@ -1,5 +1,5 @@
-"""Autocorrelation heart-rate tracker (fixed Python port of Logan's DSP4810Final.m).
-Gives average HR per 8 s window, not beat-to-beat intervals."""
+"""autocorrelation heart-rate tracker (fixed python port of logan's DSP4810Final.m)
+gives average hr per 8 s window, not beat-to-beat intervals"""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -13,7 +13,7 @@ FS_BVP = 64.0
 
 # --------------------------------------------------------------------------- I/O
 def load_e4_csv(path: str | Path, fs_default: float = FS_BVP) -> tuple[np.ndarray, float, float | None]:
-    """Load an Empatica E4 CSV; returns (signal, fs, start_time or None)."""
+    """load an empatica e4 csv; returns (signal, fs, start_time or none)"""
     data = np.loadtxt(path, delimiter=",", ndmin=2)
     start = None
     fs = fs_default
@@ -26,14 +26,14 @@ def load_e4_csv(path: str | Path, fs_default: float = FS_BVP) -> tuple[np.ndarra
 
 # ------------------------------------------------------------------ preprocessing
 def bandpass(x: np.ndarray, fs: float, lo: float = 0.5, hi: float = 8.0, order: int = 4) -> np.ndarray:
-    """Zero-phase Butterworth band-pass."""
+    """zero-phase butterworth band-pass"""
     sos = butter(order, [lo, hi], btype="bandpass", fs=fs, output="sos")
     return sosfiltfilt(sos, x)
 
 
 # ------------------------------------------------------------ autocorrelation HR
 def acf(x: np.ndarray, max_lag: int) -> np.ndarray:
-    """Normalised autocorrelation r[k]/r[0] for lags 0..max_lag."""
+    """normalised autocorrelation r[k]/r[0] for lags 0..max_lag"""
     x = x - x.mean()
     n = len(x)
     nfft = 1 << int(np.ceil(np.log2(2 * n - 1)))
@@ -43,7 +43,7 @@ def acf(x: np.ndarray, max_lag: int) -> np.ndarray:
 
 
 def parabolic_peak(y: np.ndarray, i: int) -> tuple[float, float]:
-    """Sub-sample peak location/height from a parabola through y[i-1], y[i], y[i+1]."""
+    """sub-sample peak location/height from a parabola through y[i-1], y[i], y[i+1]"""
     if i <= 0 or i >= len(y) - 1:
         return float(i), float(y[i])
     a, b, c = y[i - 1], y[i], y[i + 1]
@@ -72,7 +72,7 @@ def autocorr_hr(
     rel_height: float = 0.7,
     min_strength: float = 0.2,
 ) -> HRTrack:
-    """HR per window from the first strong autocorrelation peak between 0.33 and 1.5 s."""
+    """hr per window from the first strong autocorrelation peak between 0.33 and 1.5 s"""
     win = int(round(win_s * fs))
     step = int(round(step_s * fs))
     lo = int(np.floor(min_lag_s * fs))
@@ -102,12 +102,12 @@ def autocorr_hr(
 
 # ---------------------------------------------------------- troughs and template
 def local_minima(x: np.ndarray) -> np.ndarray:
-    """Indices of strict local minima (port of indLMin)."""
+    """indices of strict local minima (port of indlmin)"""
     return np.flatnonzero((x[1:-1] < x[:-2]) & (x[1:-1] < x[2:])) + 1
 
 
 def avg_pulse(x: np.ndarray, first: int, last: int, length: int = 100) -> np.ndarray:
-    """Average trough-to-trough pulse (port of Logan's avgPulse), unit sum."""
+    """average trough-to-trough pulse (port of logan's avgpulse), unit sum"""
     tr = local_minima(x)
     pulses = []
     for k in range(first, last + 1):

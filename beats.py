@@ -1,4 +1,4 @@
-"""PPG beat detectors. Every detector returns beat times in seconds."""
+"""ppg beat detectors, all of them return beat times in seconds"""
 from __future__ import annotations
 
 from collections import deque
@@ -19,14 +19,14 @@ def _moving_rms(s: np.ndarray, win: int) -> np.ndarray:
 
 
 def _refine(s: np.ndarray, idx: np.ndarray, fs: float) -> np.ndarray:
-    """Parabolic sub-sample refinement, returned in seconds."""
+    """parabolic sub-sample refinement, returned in seconds"""
     return np.array([parabolic_peak(s, int(i))[0] for i in idx]) / fs
 
 
 def _track(score: np.ndarray, cand: np.ndarray, fs: float, t_init: float | None = None,
            win_lo: float = 0.6, win_hi: float = 1.4, n_med: int = 8,
            early_frac: float = 0.8) -> np.ndarray:
-    """Pick beats from candidates: next beat in [0.6T, 1.4T], T = median of the last 8 intervals."""
+    """pick beats from candidates: next beat in [0.6t, 1.4t], t = median of the last 8 intervals"""
     if cand.size < 2:
         return cand
     tc = cand / fs
@@ -95,7 +95,7 @@ def fiducial_signal(x: np.ndarray, fs: float, fiducial: str) -> np.ndarray:
 def detect_beats(x: np.ndarray, fs: float = FS, fiducial: str = "slope",
                  k_height: float = 0.8, env_s: float = 3.0, prefiltered: bool = False,
                  t_init: float | None = None) -> np.ndarray:
-    """Beat times (s) from one fiducial point per pulse: 'slope', 'trough' or 'peak'."""
+    """beat times (s) from one fiducial point per pulse: 'slope', 'trough' or 'peak'"""
     if not prefiltered:
         x = bandpass(x, fs)
     s = fiducial_signal(x, fs, fiducial)
@@ -107,13 +107,13 @@ def detect_beats(x: np.ndarray, fs: float = FS, fiducial: str = "slope",
 
 # ------------------------------------------------- Logan: moving average + troughs
 def moving_average(x: np.ndarray, n: int) -> np.ndarray:
-    """Centred n-point moving average (no delay)."""
+    """centred n-point moving average (no delay)"""
     return uniform_filter1d(x, max(int(n), 1), mode="nearest")
 
 
 def detect_troughs_ma(x: np.ndarray, fs: float = FS, ma_s: float = 0.25,
                       prefiltered: bool = False, safeguards: bool = False) -> np.ndarray:
-    """Logan's method: moving average, then every trough is a beat."""
+    """logan's method: moving average, then every trough is a beat"""
     if not prefiltered:
         x = bandpass(x, fs)
     y = moving_average(x, round(ma_s * fs))
@@ -126,8 +126,8 @@ def detect_troughs_ma(x: np.ndarray, fs: float = FS, ma_s: float = 0.25,
 def detect_troughs_safe(x: np.ndarray, fs: float = FS, ma_s: float = 0.25,
                         k_prom: float = 0.5, env_s: float = 4.0,
                         prefiltered: bool = False) -> np.ndarray:
-    """Logan's troughs with a 0.33 s minimum gap and a minimum depth (0.5 x local RMS).
-    Run reject_intervals() on the result before computing HRV."""
+    """logan's troughs with a 0.33 s minimum gap and a minimum depth (0.5 x local rms)
+    run reject_intervals() on the result before computing hrv"""
     if not prefiltered:
         x = bandpass(x, fs)
     y = moving_average(x, round(ma_s * fs))
@@ -140,7 +140,7 @@ def detect_troughs_safe(x: np.ndarray, fs: float = FS, ma_s: float = 0.25,
 # ----------------------------------------------------------------- matched filter
 def pulse_template(x: np.ndarray, beat_t: np.ndarray, fs: float = FS,
                    pre_s: float = 0.25, post_s: float = 0.45) -> np.ndarray:
-    """Median pulse around the given beats, zero-mean and unit norm."""
+    """median pulse around the given beats, zero-mean and unit norm"""
     pre, post = int(round(pre_s * fs)), int(round(post_s * fs))
     idx = np.round(beat_t * fs).astype(int)
     idx = idx[(idx - pre >= 0) & (idx + post < len(x))]
@@ -152,7 +152,7 @@ def pulse_template(x: np.ndarray, beat_t: np.ndarray, fs: float = FS,
 
 
 def ncc(x: np.ndarray, tpl: np.ndarray, pre: int) -> np.ndarray:
-    """Normalised cross-correlation in [-1, 1]; ncc[n] compares tpl with x[n-pre : n-pre+L]."""
+    """normalised cross-correlation in [-1, 1]; ncc[n] compares tpl with x[n-pre : n-pre+l]"""
     L = len(tpl)
     num = np.correlate(x, tpl, mode="valid")  # sum_m x[n+m] tpl[m], n = window start
     mu = uniform_filter1d(x, L, mode="nearest")
@@ -170,7 +170,7 @@ def detect_beats_matched(x: np.ndarray, fs: float = FS, min_ncc: float = 0.5,
                          prefiltered: bool = False, seed_beats: np.ndarray | None = None,
                          pre_s: float = 0.25, post_s: float = 0.45,
                          block_s: float | None = 60.0) -> np.ndarray:
-    """Beat times (s) from normalised cross-correlation with an average pulse template."""
+    """beat times (s) from normalised cross-correlation with an average pulse template"""
     if not prefiltered:
         x = bandpass(x, fs)
     if seed_beats is None:
@@ -199,7 +199,7 @@ def detect_beats_matched(x: np.ndarray, fs: float = FS, min_ncc: float = 0.5,
 # ------------------------------------------------------------- interval rejection
 def reject_intervals(beat_t: np.ndarray, rel_tol: float = 0.2, n_med: int = 11
                      ) -> tuple[np.ndarray, np.ndarray]:
-    """Beat intervals plus a mask that drops ones outside 0.33-1.5 s or >20% off the local median."""
+    """beat intervals plus a mask that drops ones outside 0.33-1.5 s or >20% off the local median"""
     ibi = np.diff(beat_t)
     valid = (ibi >= MIN_IBI_S) & (ibi <= MAX_IBI_S)
     h = n_med // 2
