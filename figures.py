@@ -1,0 +1,161 @@
+"""report figures from results/results.csv (run run_all.py first), saved to figures/ as pdf + png
+usage: python figures.py"""
+from pathlib import Path
+
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+from scipy.signal import welch
+
+from autocorr_hr import bandpass
+from beats import detect_troughs_safe
+from beats_eval import best_lag
+from lms import lms_clean
+from load import load_subject
+
+HERE = Path(__file__).resolve().parent
+OUT = HERE / "figures"
+INK, INK2, GRID, AXIS = "#191919", "#666666", "#e7e7e7", "#c2c2c2"
+COLORS = {"bandpass": "#257de0", "nlms": "#f47230", "rls": "#00b894", "ssa": "#f2a600"}
+NAMES = {"bandpass": "band-pass only", "nlms": "NLMS", "rls": "RLS", "ssa": "SSA"}
+DET_COLORS = {"upslope": "#257de0", "troughs": "#f47230"}
+ACTS = ["sitting", "working", "driving", "lunch", "table_soccer", "cycling", "walking", "stairs"]
+ACT_LABELS = ["sitting", "working", "driving", "lunch", "table\nsoccer", "cycling", "walking", "stairs"]
+
+plt.rcParams.update({
+    "font.size": 9, "axes.edgecolor": AXIS, "axes.labelcolor": INK2, "xtick.color": INK2,
+    "ytick.color": INK2, "axes.spines.top": False, "axes.spines.right": False,
+    "axes.grid": True, "axes.grid.axis": "y", "grid.color": GRID, "grid.linewidth": 0.6,
+    "legend.frameon": False, "legend.labelcolor": INK, "axes.titlecolor": INK,
+    "axes.titlesize": 10, "axes.titleweight": "bold", "axes.titlelocation": "left",
+})
+
+
+def save(fig, name):
+    OUT.mkdir(exist_ok=True)
+    for ext in ("pdf", "png"):
+        fig.savefig(OUT / f"{name}.{ext}", dpi=200, bbox_inches="tight")
+    plt.close(fig)
+    print(f"wrote figures/{name}.pdf")
+
+
+def median_iqr_panel(ax, df, groups, colors, names, value, ylabel, pct=False):
+    """median over subjects (dot) with interquartile range (line), one offset dot per group"""
+    w = 0.22 if len(groups) > 2 else 0.18
+    for gi, g in enumerate(groups):
+        x = np.arange(len(ACTS)) + (gi - (len(groups) - 1) / 2) * w
+        q = [df[(df.group == g) & (df.activity == a)][value].quantile([0.25, 0.5, 0.75]) for a in ACTS]
+        lo, med, hi = (np.array([qq.iloc[i] for qq in q]) for i in range(3))
+        k = 100 if pct else 1
+        ax.vlines(x, lo * k, hi * k, color=colors[g], linewidth=2, alpha=0.45)
+        ax.plot(x, med * k, "o", ms=6, color=colors[g], mec="white", mew=1.2, label=names[g], zorder=3)
+    ax.set_xticks(np.arange(len(ACTS)), ACT_LABELS)
+    ax.set_ylabel(ylabel)
+    ax.axvspan(3.5, 7.5, color="#f9f9f9", zorder=0)
+    ax.set_xlim(-0.5, len(ACTS) - 0.5)
+
+
+def fig_methods(df):
+    d = df[df.detector == "upslope"].assign(group=lambda x: x.method)
+    methods = [m for m in COLORS if m in d.method.unique()]
+    n = d.subject.nunique()
+    fig, axes = plt.subplots(1, 2, figsize=(10, 3.4))
+    median_iqr_panel(axes[0], d, methods, COLORS, NAMES, "rmssd_err", "|RMSSD PPG - RMSSD ECG|, ms")
+    axes[0].set_title("RMSSD error")
+    median_iqr_panel(axes[1], d, methods, COLORS, NAMES, "hr_mae", "|HR PPG - HR ECG|, bpm")
+    axes[1].set_title("Heart-rate error (8 s windows)")
+    axes[0].legend(loc="upper left")
+    for ax in axes:
+        ax.text(5.5, ax.get_ylim()[1] * 0.97, "motion", ha="center", va="top", color=INK2, fontsize=8)
+    fig.suptitle(f"Cleaning methods vs ECG, upslope detector (median and IQR over {n} subjects)",
+                 x=0.01, ha="left", color=INK, fontsize=11)
+    fig.tight_layout()
+    save(fig, "methods_by_activity")
+
+
+def fig_detectors(df):
+    d = df[df.method == "bandpass"].assign(group=lambda x: x.detector)
+    n = d.subject.nunique()
+    names = {"upslope": "upslope (max slope)", "troughs": "troughs + safeguards"}
+    fig, axes = plt.subplots(1, 2, figsize=(10, 3.4))
+    median_iqr_panel(axes[0], d, ["upslope", "troughs"], DET_COLORS, names, "rmssd_err",
+                     "|RMSSD PPG - RMSSD ECG|, ms")
+    axes[0].set_title("RMSSD error")
+    median_iqr_panel(axes[1], d, ["upslope", "troughs"], DET_COLORS, names, "sens",
+                     "ECG beats found by the PPG, %", pct=True)
+    axes[1].set_title("Beats found (sensitivity)")
+    axes[0].legend(loc="upper left")
+    fig.suptitle(f"Beat detectors on the band-passed PPG (median and IQR over {n} subjects)",
+                 x=0.01, ha="left", color=INK, fontsize=11)
+    fig.tight_layout()
+    save(fig, "detectors_by_activity")
+
+
+def fig_walking(df, sid=None):
+    """raw vs nlms ppg in walking with ecg beats, plus the spectrum before/after"""
+    w = df[(df.activity == "walking") & (df.detector == "troughs")].pivot_table(
+        index="subject", columns="method", values="hr_mae")
+    sid = sid or (w.bandpass - w.nlms).idxmax()
+    s = load_subject(sid)
+    acc = s.acc_wrist_64()
+    x = bandpass(s.bvp, 64.0)[: len(acc)]
+    y = lms_clean(s.bvp, acc, 64.0)
+    seg = [(t0, t1) for a, t0, t1 in s.segments() if a == 7][0]
+    i0, i1 = int(seg[0] * 64), int(seg[1] * 64)
+
+    bx = detect_troughs_safe(x, 64.0, prefiltered=True)
+    by = detect_troughs_safe(y, 64.0, prefiltered=True)
+    a = seg[0] + 120
+    r = s.rpeak_times
+    lag = best_lag(r[(r >= a) & (r < a + 60)], by[(by >= a - 1) & (by < a + 63)])
+    t0, t1 = a + 20, a + 32
+    t = np.arange(len(x)) / 64.0
+    m = (t >= t0) & (t < t1)
+    sc = np.std(x[m])
+
+    fig, axes = plt.subplots(1, 2, figsize=(10, 3.4), gridspec_kw={"width_ratios": [1.6, 1]})
+    ax = axes[0]
+    ax.grid(False)
+    for k, (sig, bt, key) in enumerate([(x, bx, "bandpass"), (y, by, "nlms")]):
+        off = -3.2 * k
+        ax.plot(t[m], sig[m] / sc + off, color=COLORS[key], linewidth=1.2)
+        bb = bt[(bt >= t0) & (bt < t1)]
+        ax.plot(bb, np.interp(bb, t, sig) / sc + off, "v", ms=6, color=COLORS[key], mec="white", mew=0.8)
+        ax.text(t1 + 0.15, off, f"{NAMES[key]}\n({len(bb)} beats)", color=INK, va="center", fontsize=8)
+    for rr in r[(r + lag >= t0) & (r + lag < t1)] + lag:
+        ax.axvline(rr, color=INK2, linewidth=0.6, linestyle=":", zorder=0)
+    ax.set_yticks([])
+    ax.spines["left"].set_visible(False)
+    ax.set_xlim(t0, t1 + 2.2)
+    ax.set_xlabel("time, s")
+    ax.set_title(f"{sid}, walking: PPG with detected troughs (dotted = ECG beats, {len(r[(r + lag >= t0) & (r + lag < t1)])})")
+
+    ax = axes[1]
+    f, px = welch(x[i0:i1], 64, nperseg=1024)
+    _, py = welch(y[i0:i1], 64, nperseg=1024)
+    band = (f >= 0.3) & (f <= 4)
+    hr = 1 / np.median(np.diff(r[(r >= seg[0]) & (r < seg[1])]))
+    ax.semilogy(f[band], px[band], color=COLORS["bandpass"], linewidth=1.6, label=NAMES["bandpass"])
+    ax.semilogy(f[band], py[band], color=COLORS["nlms"], linewidth=1.6, label=NAMES["nlms"])
+    ax.axvline(hr, color=INK2, linewidth=0.8, linestyle="--")
+    ax.text(hr, ax.get_ylim()[1], " heart rate (ECG)", color=INK2, fontsize=8, va="top")
+    k = np.argmax(np.where((f > 0.6) & (f < hr - 0.3), px - py, -np.inf))
+    ax.annotate("arm swing\n(removed by NLMS)", (f[k], px[k]), xytext=(0.38, px[k] / 300),
+                color=INK2, fontsize=8, arrowprops=dict(arrowstyle="-", color=INK2, linewidth=0.6))
+    ax.set_xlabel("frequency, Hz")
+    ax.set_ylabel("power")
+    ax.set_title("Spectrum over the walking segment")
+    ax.legend(loc="lower right")
+    fig.tight_layout()
+    save(fig, "walking_nlms_example")
+
+
+if __name__ == "__main__":
+    df = pd.read_csv(HERE / "results" / "results.csv")
+    df["rmssd_err"] = (df.rmssd_ppg - df.rmssd_ecg).abs()
+    fig_methods(df)
+    fig_detectors(df)
+    fig_walking(df)
