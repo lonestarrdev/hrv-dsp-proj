@@ -10,7 +10,7 @@ from autocorr_hr import bandpass
 from beats import detect_beats, detect_troughs_safe, reject_intervals
 from beats_eval import score
 from hrv import hrv_all
-from lms import lms_clean
+from lms import lms_clean, rls_clean
 from load import ACTIVITIES, load_subject
 
 FS = 64.0
@@ -20,10 +20,11 @@ METRICS = ["mean_nn", "sdnn", "rmssd", "pnn50", "lf", "hf", "lf_hf", "sd1", "sd2
 
 def cleaned_signals(s):
     """every cleaning method we have; ssa joins automatically once ssa.py exists"""
-    out = {"bandpass": bandpass(s.bvp, FS), "nlms": lms_clean(s.bvp, s.acc_wrist_64(), FS)}
+    acc = s.acc_wrist_64()
+    out = {"bandpass": bandpass(s.bvp, FS), "nlms": lms_clean(s.bvp, acc, FS), "rls": rls_clean(s.bvp, acc, FS)}
     try:
         from ssa import ssa_clean
-        out["ssa"] = ssa_clean(s.bvp, s.acc_wrist_64(), FS)
+        out["ssa"] = ssa_clean(s.bvp, acc, FS)
     except ImportError:
         pass
     return out
