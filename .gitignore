@@ -15,3 +15,6 @@ DSP Project.docx
 
 # shared for the matlab script
 !data/mat/S1.mat
+
+# evaluation output
+results/
