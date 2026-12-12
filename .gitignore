@@ -1,5 +1,7 @@
-# DaLiA dataset (download separately)
-data/
+# DaLiA dataset (download separately), except S1.mat for the matlab script
+data/*
+!data/mat/
+data/mat/*
 
 # generated output
 *.png
@@ -10,3 +12,6 @@ __pycache__/
 
 # local-only
 DSP Project.docx
+
+# shared for the matlab script
+!data/mat/S1.mat
