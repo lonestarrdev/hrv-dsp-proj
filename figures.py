@@ -1,4 +1,4 @@
-"""report figures from results/results.csv (run run_all.py first), saved to figures/ as pdf + png
+"""report figures from results/results.csv (run run_all.py first), saved to figures/
 usage: python figures.py"""
 from pathlib import Path
 
@@ -43,7 +43,7 @@ def save(fig, name):
 
 
 def median_iqr_panel(ax, df, groups, colors, names, value, ylabel, pct=False):
-    """median over subjects (dot) with interquartile range (line), one offset dot per group"""
+    # median over subjects (dot) and iqr (line), one dot per group side by side
     w = 0.22 if len(groups) > 2 else 0.18
     for gi, g in enumerate(groups):
         x = np.arange(len(ACTS)) + (gi - (len(groups) - 1) / 2) * w
@@ -95,10 +95,10 @@ def fig_detectors(df):
 
 
 def fig_walking(df, sid=None):
-    """raw vs nlms ppg in walking with ecg beats, plus the spectrum before/after"""
+    # band-pass vs nlms ppg while walking with the ecg beats, plus the spectrum of both
     w = df[(df.activity == "walking") & (df.detector == "troughs")].pivot_table(
         index="subject", columns="method", values="hr_mae")
-    sid = sid or (w.bandpass - w.nlms).idxmax()
+    sid = sid or (w.bandpass - w.nlms).idxmax()  # subject where nlms helped most
     s = load_subject(sid)
     acc = s.acc_wrist_64()
     x = bandpass(s.bvp, 64.0)[: len(acc)]

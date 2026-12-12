@@ -1,5 +1,5 @@
-"""nlms motion-artifact removal: wrist accelerometer is the noise reference, the error is the cleaned ppg
-lms_clean(ppg, acc, fs) returns a cleaned ppg, same length and rate (same interface as ssa)"""
+"""nlms/rls motion artifact removal, wrist acc is the noise reference and the error is the cleaned ppg
+lms_clean(ppg, acc, fs) returns a cleaned ppg, same length and rate as ssa_clean"""
 import numpy as np
 
 from autocorr_hr import bandpass
@@ -19,6 +19,7 @@ def _nlms(d, u, n_taps, mu, eps):
     x = np.zeros(n_taps * c)
     e = np.zeros(n)
     for i in range(n):
+        # taps centred on sample i so the filter can lead or lag
         for ch in range(c):
             for k in range(n_taps):
                 j = i + half - k
@@ -36,8 +37,7 @@ def _nlms(d, u, n_taps, mu, eps):
 
 
 def nlms(d, u, n_taps=16, mu=0.01, eps=None):
-    """multichannel nlms, taps centred on the current sample so the filter can lead or lag
-    eps floors the input power (default: its average) so a quiet reference can't blow up the step"""
+    """multichannel nlms, eps defaults to the average input power so a quiet acc can't blow it up"""
     u = np.asarray(u, dtype=float)
     if u.ndim == 1:
         u = u[:, None]
@@ -65,6 +65,7 @@ def _rls(d, u, n_taps, lam, delta):
         e[i] = d[i] - w @ x
         w += g * e[i]
         P = (P - np.outer(g, px)) / lam
+        # keep P symmetric and cap its trace, otherwise it winds up when the acc is quiet
         P = 0.5 * (P + P.T)
         tr = np.trace(P)
         if tr > m_all / delta:
@@ -73,15 +74,15 @@ def _rls(d, u, n_taps, lam, delta):
 
 
 def rls(d, u, n_taps=16, lam=0.999, delta=1.0):
-    """multichannel rls, same centred taps as nlms; lam = forgetting factor (0.999 ~ 15 s memory at 64 hz)
-    P is kept symmetric and its trace capped at the start value so a quiet reference can't wind it up"""
+    """multichannel rls, same taps as nlms, lam 0.999 is ~15 s memory at 64 hz"""
     u = np.asarray(u, dtype=float)
     if u.ndim == 1:
         u = u[:, None]
     return _rls(np.asarray(d, dtype=float), np.ascontiguousarray(u), int(n_taps), float(lam), float(delta))
 
 
-def _prep(ppg, acc, fs):
+def prep(ppg, acc, fs):
+    # band-pass everything and z-score so mu means the same thing for every subject
     n = min(len(ppg), len(acc))
     d = bandpass(np.asarray(ppg, dtype=float)[:n], fs)
     u = np.column_stack([bandpass(a, fs) for a in np.asarray(acc, dtype=float)[:n].T])
@@ -90,13 +91,12 @@ def _prep(ppg, acc, fs):
 
 
 def lms_clean(ppg, acc, fs=64.0, n_taps=16, mu=0.01):
-    """band-pass ppg and acc (0.5-8 hz), z-score both, then remove what the acc predicts (nlms)
-    acc: (n, 3) at the same rate as ppg (load.Subject.acc_wrist_64())"""
-    d, u, scale = _prep(ppg, acc, fs)
+    """band-pass, then remove whatever the acc predicts (nlms), acc is (n, 3) at the ppg rate"""
+    d, u, scale = prep(ppg, acc, fs)
     return nlms(d, u, n_taps, mu) * scale
 
 
 def rls_clean(ppg, acc, fs=64.0, n_taps=16, lam=0.999):
-    """same as lms_clean but with rls weights (faster tracking, more compute)"""
-    d, u, scale = _prep(ppg, acc, fs)
+    """same as lms_clean but with rls"""
+    d, u, scale = prep(ppg, acc, fs)
     return rls(d, u, n_taps, lam) * scale

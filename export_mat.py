@@ -1,4 +1,4 @@
-"""convert dalia SX.pkl files to .mat so matlab can load them (matlab/loadSubject.m)
+"""convert dalia SX.pkl files to .mat for matlab
 usage: python export_mat.py S1 S2 ...   (no args = all 15), writes data/mat/SX.mat"""
 import sys
 from pathlib import Path
