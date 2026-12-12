@@ -69,10 +69,10 @@ def autocorr_hr(
     step_s: float = 2.0,
     min_lag_s: float = 0.33,
     max_lag_s: float = 1.5,
-    rel_height: float = 0.7,
     min_strength: float = 0.2,
 ) -> HRTrack:
-    """hr per window from the first strong autocorrelation peak between 0.33 and 1.5 s"""
+    """hr per window from the first autocorrelation peak between 0.33 and 1.5 s
+    first (leftmost) peak, not the tallest: arm swing can make a taller peak at a longer lag"""
     win = int(round(win_s * fs))
     step = int(round(step_s * fs))
     lo = int(np.floor(min_lag_s * fs))
@@ -89,10 +89,9 @@ def autocorr_hr(
         pk, _ = find_peaks(seg)
         if pk.size == 0:
             continue
-        tallest = seg[pk].max()
-        if tallest < min_strength:
+        if seg[pk].max() < min_strength:
             continue
-        i = pk[np.argmax(seg[pk] >= rel_height * tallest)] + lo
+        i = pk[0] + lo
         lag, h = parabolic_peak(r, i)
         ibi[k] = lag / fs
         strength[k] = h
