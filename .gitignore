@@ -12,6 +12,7 @@ __pycache__/
 
 # local-only
 DSP Project.docx
+report_draft_*.md
 
 # shared for the matlab script
 !data/mat/S1.mat

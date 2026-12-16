@@ -1,4 +1,5 @@
-"""report figures from results/results.csv (run run_all.py first), saved to figures/
+"""report figures and tables from results/results.csv (run run_all.py first)
+figures go to figures/, the hrv metrics table to results/hrv_metrics_table.md and .csv
 usage: python figures.py"""
 from pathlib import Path
 
@@ -22,7 +23,10 @@ INK, INK2, GRID, AXIS = "#191919", "#666666", "#e7e7e7", "#c2c2c2"
 COLORS = {"bandpass": "#257de0", "nlms": "#f47230", "rls": "#00b894", "ssa": "#f2a600"}
 NAMES = {"bandpass": "band-pass only", "nlms": "NLMS", "rls": "RLS", "ssa": "SSA"}
 DET_COLORS = {"upslope": "#257de0", "troughs": "#f47230"}
-ACTS = ["sitting", "working", "driving", "lunch", "table_soccer", "cycling", "walking", "stairs"]
+CALM = ["sitting", "working", "driving", "lunch"]
+MOTION = ["table_soccer", "cycling", "walking", "stairs"]
+GROUP_COLORS = {"calm": "#257de0", "motion": "#f47230"}
+ACTS = CALM + MOTION
 ACT_LABELS = ["sitting", "working", "driving", "lunch", "table\nsoccer", "cycling", "walking", "stairs"]
 
 plt.rcParams.update({
@@ -153,9 +157,80 @@ def fig_walking(df, sid=None):
     save(fig, "walking_nlms_example")
 
 
+def fig_bland_altman(df):
+    # ppg vs ecg rmssd, one dot per subject x activity, calm and motion with their own bias and 95% limits
+    up = df[df.detector == "upslope"]
+    fig, axes = plt.subplots(1, 2, figsize=(10, 4), sharey=True)
+    for ax, method in zip(axes, ["bandpass", "nlms"]):
+        d = up[up.method == method].dropna(subset=["rmssd_ppg", "rmssd_ecg"])
+        for name, acts in (("calm", CALM), ("motion", MOTION)):
+            g = d[d.activity.isin(acts)]
+            avg = (g.rmssd_ppg + g.rmssd_ecg) / 2
+            diff = g.rmssd_ppg - g.rmssd_ecg
+            bias, sd = diff.mean(), diff.std()
+            color = GROUP_COLORS[name]
+            ax.scatter(avg, diff, s=22, color=color, edgecolor="white", linewidth=0.6,
+                       label=f"{name} (n={len(g)})", zorder=3)
+            ax.axhline(bias, color=color, linewidth=1.6)
+            ax.axhline(bias + 1.96 * sd, color=color, linewidth=1, linestyle="--")
+            ax.axhline(bias - 1.96 * sd, color=color, linewidth=1, linestyle="--")
+            ax.text(1.01, bias, f"{name} bias {bias:+.0f}\nLoA {bias - 1.96 * sd:+.0f} to {bias + 1.96 * sd:+.0f}",
+                    transform=ax.get_yaxis_transform(), color=INK, fontsize=7.5, va="center")
+        ax.axhline(0, color=AXIS, linewidth=0.8, zorder=0)
+        ax.set_title(NAMES[method])
+        ax.set_xlabel("mean of PPG and ECG RMSSD, ms")
+    axes[0].set_ylabel("PPG RMSSD - ECG RMSSD, ms")
+    axes[0].legend(loc="upper left")
+    fig.suptitle("Bland-Altman, RMSSD vs ECG (upslope detector, 15 subjects; solid = bias, dashed = 95% limits)",
+                 x=0.01, ha="left", color=INK, fontsize=10)
+    fig.tight_layout()
+    fig.subplots_adjust(wspace=0.45)
+    save(fig, "bland_altman_rmssd")
+
+
+HRV_METRICS = [("mean_nn", "mean NN", "ms"), ("sdnn", "SDNN", "ms"), ("rmssd", "RMSSD", "ms"),
+               ("pnn50", "pNN50", "%"), ("lf", "LF", "ms²"), ("hf", "HF", "ms²"),
+               ("lf_hf", "LF/HF", ""), ("sd1", "SD1", "ms"), ("sd2", "SD2", "ms")]
+
+
+def hrv_table(df):
+    """median over subjects of |ppg - ecg| for every hrv metric, method and activity (upslope detector),
+    with the median relative error in brackets"""
+    up = df[df.detector == "upslope"]
+    methods = [m for m in NAMES if m in up.method.unique()]  # picks up ssa once run_all has it
+    rows = []
+    for method in methods:
+        d = up[up.method == method]
+        for m, name, unit in HRV_METRICS:
+            err = (d[m + "_ppg"] - d[m + "_ecg"]).abs()
+            rel = err / d[m + "_ecg"].abs()
+            row = {"method": method, "metric": name, "unit": unit}
+            for a in ACTS:
+                k = d.activity == a
+                row[a] = f"{err[k].median():.3g} ({100 * rel[k].median():.0f}%)"
+            rows.append(row)
+    table = pd.DataFrame(rows)
+    res = HERE / "results"
+    table.to_csv(res / "hrv_metrics_table.csv", index=False)
+
+    with open(res / "hrv_metrics_table.md", "w") as f:
+        f.write("median over 15 subjects of |PPG - ECG|, with the median relative error in brackets. "
+                "upslope detector. pNN50 error is in percentage points.\n")
+        for method in methods:
+            t = table[table.method == method]
+            f.write(f"\n### {NAMES[method]}\n\n| metric | " + " | ".join(a.replace("_", " ") for a in ACTS) + " |\n")
+            f.write("|---" * (len(ACTS) + 1) + "|\n")
+            for _, r in t.iterrows():
+                label = f"{r.metric} ({r.unit})" if r.unit else r.metric
+                f.write(f"| {label} | " + " | ".join(r[a] for a in ACTS) + " |\n")
+    print("wrote results/hrv_metrics_table.md and .csv")
+
+
 if __name__ == "__main__":
     df = pd.read_csv(HERE / "results" / "results.csv")
     df["rmssd_err"] = (df.rmssd_ppg - df.rmssd_ecg).abs()
     fig_methods(df)
     fig_detectors(df)
     fig_walking(df)
+    fig_bland_altman(df)
+    hrv_table(df)
