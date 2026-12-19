@@ -1,5 +1,5 @@
 """report figures and tables from results/results.csv (run run_all.py first)
-figures go to figures/, the hrv metrics table to results/hrv_metrics_table.md and .csv
+figures go to figures/, the hrv tables to results/hrv_metrics_table.* and results/hrv_correlation.*
 usage: python figures.py"""
 from pathlib import Path
 
@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 from scipy.signal import welch
 
-from autocorr_hr import bandpass
+from autocorr_hr import autocorr_hr, bandpass
 from beats import detect_troughs_safe
 from beats_eval import best_lag
 from lms import lms_clean
@@ -157,6 +157,31 @@ def fig_walking(df, sid=None):
     save(fig, "walking_nlms_example")
 
 
+def fig_hr_comparison(sid="S1", t0=180.0, t1=340.0):
+    """python port of the hr plot in logan's DSP4810Final_algorithm.m: autocorrelation hr (8 s windows every
+    2 s) vs beat-to-beat hr from the safeguarded troughs, same subject and stretch, with the ecg hr added"""
+    s = load_subject(sid)
+    i0, i1 = int(round(t0 * 64)), int(round(t1 * 64))
+    x = bandpass(s.bvp, 64.0)[i0:i1]
+    ta, hra = autocorr_hr(x, 64.0)
+    tb = detect_troughs_safe(x, 64.0, prefiltered=True)
+    r = s.rpeak_times[(s.rpeak_times >= t0 - 3) & (s.rpeak_times < t1)]
+    r = r + best_lag(r, t0 + tb)  # the wrist pulse trails the chest ecg by ~1.5 s
+    r = r[(r >= t0) & (r < t1)]
+
+    fig, ax = plt.subplots(figsize=(10, 3.2))
+    ax.plot(r[1:], 60 / np.diff(r), color=INK2, linewidth=1, label="ECG (R-R, shifted by the pulse delay)", zorder=1)
+    ax.plot(t0 + tb[1:], 60 / np.diff(tb), color=DET_COLORS["troughs"], linewidth=1.2, label="PPG troughs (beat to beat)")
+    ax.plot(t0 + ta, hra, "o-", ms=3.5, color=DET_COLORS["upslope"], linewidth=1.4, label="PPG autocorrelation (8 s windows)")
+    ax.set_xlim(t0, t1)
+    ax.set_xlabel("time, s")
+    ax.set_ylabel("HR, bpm")
+    ax.set_title(f"{sid}, sitting ({t0:.0f}-{t1:.0f} s): heart rate from the PPG vs ECG")
+    ax.legend(loc="upper right", ncol=3)
+    fig.tight_layout()
+    save(fig, "hr_autocorr_vs_troughs")
+
+
 def fig_bland_altman(df):
     # ppg vs ecg rmssd, one dot per subject x activity, calm and motion with their own bias and 95% limits
     up = df[df.detector == "upslope"]
@@ -226,6 +251,37 @@ def hrv_table(df):
     print("wrote results/hrv_metrics_table.md and .csv")
 
 
+def hrv_correlation(df):
+    """pearson r between ppg and ecg for every hrv metric and method (upslope detector),
+    one point per subject x activity, calm and motion pooled separately"""
+    up = df[df.detector == "upslope"]
+    methods = [m for m in NAMES if m in up.method.unique()]
+    groups = (("calm", CALM), ("motion", MOTION), ("all", ACTS))
+    rows = []
+    for method in methods:
+        d = up[up.method == method]
+        for m, name, unit in HRV_METRICS:
+            row = {"method": method, "metric": name}
+            for g, acts in groups:
+                pair = d.loc[d.activity.isin(acts), [m + "_ppg", m + "_ecg"]].dropna()
+                row[g] = pair.corr().iloc[0, 1] if len(pair) >= 3 else np.nan
+                row["n_" + g] = len(pair)
+            rows.append(row)
+    table = pd.DataFrame(rows)
+    res = HERE / "results"
+    table.to_csv(res / "hrv_correlation.csv", index=False)
+
+    with open(res / "hrv_correlation.md", "w") as f:
+        f.write("pearson r between PPG and ECG values, one point per subject x activity, upslope detector. "
+                "n = number of subject x activity segments.\n")
+        for method in methods:
+            t = table[table.method == method]
+            f.write(f"\n### {NAMES[method]}\n\n| metric | calm | motion | all |\n|---|---|---|---|\n")
+            for _, r in t.iterrows():
+                f.write(f"| {r.metric} | " + " | ".join(f"{r[g]:.2f} (n={r['n_' + g]})" for g, _ in groups) + " |\n")
+    print("wrote results/hrv_correlation.md and .csv")
+
+
 if __name__ == "__main__":
     df = pd.read_csv(HERE / "results" / "results.csv")
     df["rmssd_err"] = (df.rmssd_ppg - df.rmssd_ecg).abs()
@@ -233,4 +289,6 @@ if __name__ == "__main__":
     fig_detectors(df)
     fig_walking(df)
     fig_bland_altman(df)
+    fig_hr_comparison()
     hrv_table(df)
+    hrv_correlation(df)

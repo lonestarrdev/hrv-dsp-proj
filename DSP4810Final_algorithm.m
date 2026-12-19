@@ -3,7 +3,7 @@ clc; clear; close all
 % needs data/mat/S1.mat (python export_mat.py S1)
 
 fs = 64;
-d = load("S1.mat");
+d = load("data/mat/S1.mat");
 Xraw   = double(d.bvp(:));            % wrist ppg, 64 hz
 rpeaks = double(d.rpeak_times(:));    % ecg beat times (s), ground truth for beat matching
 

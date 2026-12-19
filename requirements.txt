@@ -1,0 +1,6 @@
+# python 3.11, versions the reported results were produced with
+numpy==1.26.4
+scipy==1.13.1
+pandas==2.2.2
+matplotlib==3.8.4
+numba==0.60.0

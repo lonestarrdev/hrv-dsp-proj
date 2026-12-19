@@ -1,6 +1,8 @@
 """run every subject x cleaning method x detector x activity and compare against the ecg
-usage: python run_all.py [S1 S2 ...], writes results/results.csv and prints a summary"""
-import sys
+usage: python run_all.py [-j JOBS] [S1 S2 ...], writes results/results.csv and prints a summary
+-j runs that many subjects at once (each needs ~1.5 GB of memory)"""
+import argparse
+from multiprocessing import Pool
 from pathlib import Path
 
 import numpy as np
@@ -12,6 +14,7 @@ from beats_eval import score
 from hrv import hrv_all
 from lms import lms_clean, rls_clean
 from load import ACTIVITIES, load_subject
+from ssa import ssa_clean
 
 FS = 64.0
 OUT = Path(__file__).resolve().parent / "results"
@@ -19,15 +22,10 @@ METRICS = ["mean_nn", "sdnn", "rmssd", "pnn50", "lf", "hf", "lf_hf", "sd1", "sd2
 
 
 def cleaned_signals(s):
-    """every cleaning method we have, ssa gets added once ssa.py is in the repo"""
+    """every cleaning method: band-pass only, nlms, rls, ssa"""
     acc = s.acc_wrist_64()
-    out = {"bandpass": bandpass(s.bvp, FS), "nlms": lms_clean(s.bvp, acc, FS), "rls": rls_clean(s.bvp, acc, FS)}
-    try:
-        from ssa import ssa_clean
-        out["ssa"] = ssa_clean(s.bvp, acc, FS)
-    except ImportError:
-        pass
-    return out
+    return {"bandpass": bandpass(s.bvp, FS), "nlms": lms_clean(s.bvp, acc, FS),
+            "rls": rls_clean(s.bvp, acc, FS), "ssa": ssa_clean(s.bvp, acc, FS)}
 
 
 def upslope(x):
@@ -94,15 +92,22 @@ def summary(df):
     return df.groupby(["detector", "activity", "method"])[cols].median().round(3)
 
 
+def run_subject(sid):
+    s = load_subject(sid)
+    rows = evaluate(s, cleaned_signals(s))
+    print(sid, "done", flush=True)
+    return rows
+
+
 if __name__ == "__main__":
-    sids = sys.argv[1:] or [f"S{i}" for i in range(1, 16)]
+    ap = argparse.ArgumentParser()
+    ap.add_argument("subjects", nargs="*", default=[f"S{i}" for i in range(1, 16)])
+    ap.add_argument("-j", "--jobs", type=int, default=1)
+    args = ap.parse_args()
     OUT.mkdir(exist_ok=True)
-    rows = []
-    for sid in sids:
-        s = load_subject(sid)
-        rows += evaluate(s, cleaned_signals(s))
-        print(sid, "done", flush=True)
-    df = pd.DataFrame(rows)
+    with Pool(args.jobs) as pool:
+        parts = pool.map(run_subject, args.subjects, chunksize=1)
+    df = pd.DataFrame([r for part in parts for r in part])
     df.to_csv(OUT / "results.csv", index=False)
     pd.set_option("display.width", 200)
     print(summary(df).to_string())

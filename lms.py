@@ -2,9 +2,8 @@
 filter's error is the cleaned ppg
 
 filters:  lms_clean / rls_clean(ppg, acc, fs) return a cleaned ppg, same length and rate as ssa_clean
-analysis: python lms.py [S1 S2 ...] measures how much of the ppg the acc can explain at all (the ceiling for
+analysis: python lms.py [-j JOBS] [S1 S2 ...] measures how much of the ppg the acc can explain at all (the ceiling for
           any linear canceller) and sweeps the nlms settings, writes results/anc_ceiling.csv and nlms_sweep.csv"""
-import sys
 from pathlib import Path
 
 import numpy as np
@@ -212,15 +211,26 @@ def analyse_subject(sid):
     return rows, sweep
 
 
+def _analyse(sid):
+    out = analyse_subject(sid)
+    print(sid, "done", flush=True)
+    return out
+
+
 if __name__ == "__main__":
+    import argparse
+    from multiprocessing import Pool
+
     import pandas as pd
 
-    rows, sweep = [], []
-    for sid in sys.argv[1:] or [f"S{i}" for i in range(1, 16)]:
-        a, b = analyse_subject(sid)
-        rows += a
-        sweep += b
-        print(sid, "done", flush=True)
+    ap = argparse.ArgumentParser()
+    ap.add_argument("subjects", nargs="*", default=[f"S{i}" for i in range(1, 16)])
+    ap.add_argument("-j", "--jobs", type=int, default=1)
+    args = ap.parse_args()
+    with Pool(args.jobs) as pool:
+        parts = pool.map(_analyse, args.subjects, chunksize=1)
+    rows = [r for a, _ in parts for r in a]
+    sweep = [r for _, b in parts for r in b]
 
     OUT.mkdir(exist_ok=True)
     df, h = pd.DataFrame(rows), pd.DataFrame(sweep)
